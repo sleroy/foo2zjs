@@ -17,9 +17,11 @@ D=$STAGE/$NAME
 
 cd "$ROOT"
 # Rebuild from source; the repository tracks stale prebuilt binaries.
+# -std=gnu17 avoids C23 __isoc23_* symbols: needs glibc >= 2.34, not 2.38.
 make -B foo2hbpl1 foo2hbpl1-wrapper foo2zjs-pstops \
-    foo2hbpl1.1 foo2hbpl1-wrapper.1 PREFIX=/usr >/dev/null
-make -B -C icc2ps foo2zjs-icc2ps >/dev/null
+    foo2hbpl1.1 foo2hbpl1-wrapper.1 PREFIX=/usr \
+    CFLAGS="-O2 -Wall -std=gnu17" >/dev/null
+make -B -C icc2ps foo2zjs-icc2ps CFLAGS="-O3 -std=gnu17" >/dev/null
 
 mkdir -p "$D/bin" "$D/ppd" "$D/man"
 install -m 755 foo2hbpl1 foo2hbpl1-wrapper foo2zjs-pstops \

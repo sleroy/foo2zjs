@@ -29,8 +29,9 @@ Ghostscript 10, GCC 16.
 
 ## Install
 
-### Option A: prebuilt release (x86_64)
+### Option A: prebuilt release (x86_64, glibc 2.34+)
 
+Works on Fedora 35+, RHEL/Alma/Rocky 9+, Debian 12+ and Ubuntu 22.04+.
 Download `foo2hbpl1-<version>-linux-x86_64.tar.gz` from
 [Releases](https://github.com/sleroy/foo2zjs/releases), then:
 
