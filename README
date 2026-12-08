@@ -134,11 +134,15 @@ GENERAL
     output formats to monochrome or color HBPL version 1 streams.
 
 	- Dell 1250c
+	- Dell 1350cnw			(use the Dell C1660 PPD)
 	- Dell C1660
 	- Dell C1760
 	- Epson AcuLaser C1700
 	- Fuji-Xerox DocuPrint CP105
- - Xerox Phaser 6010N
+	- Xerox Phaser 6000/6010N
+
+    Run the foo2hbpl1 regression tests with "make check-hbpl1"
+    (needs gcc with libasan/libubsan, python3 and ghostscript).
 
     FOO2HBPL2
     ---------

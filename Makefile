@@ -1225,6 +1225,9 @@ gipddecode.o: slx.h jbig.h
 #
 # foo2* Regression tests
 #
+check-hbpl1:	FRC
+	tests/hbpl1/run.sh
+
 test:		testzjs testhp
 	@ls -l *.z* #*.oak
 	#
