@@ -22,6 +22,12 @@
 
 // ICC profile serialization
 
+// swab() is an X/Open function: glibc only declares it under _XOPEN_SOURCE.
+// Must precede every system header (lcms.h pulls in <stdio.h> etc).
+#ifndef _WIN32
+#  define _DEFAULT_SOURCE
+#  define _XOPEN_SOURCE 700
+#endif
 
 #include "lcms.h"
 
@@ -71,6 +77,7 @@ void xswab(const void *from, void *to, size_t len)
 #undef STEP
 }
 #else
+#include <unistd.h>     /* swab(); implicit declarations are errors since GCC 14 */
 #define xswab swab
 #endif
 

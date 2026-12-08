@@ -60,6 +60,7 @@ def main(out):
     write(f"{out}/cmyk.pam", hdr + cmyk)
 
     # Malformed inputs
+    write(f"{out}/huge.pgm", b"P5\n100000 100000\n255\n" + g[:100])
     write(f"{out}/eof-in-comment.pgm", b"P5\n# comment with no newline")
     write(f"{out}/truncated.pgm", b"P5\n%d %d\n255\n" % (W, H) + g[:100])
 

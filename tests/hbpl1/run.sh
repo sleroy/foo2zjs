@@ -104,6 +104,11 @@ if [ $rc -ne 0 ] && [ $rc -ne 99 ] && [ $rc -ne 124 ] && [ -n "$out" ]
 then pass "truncated raster: reported, non-zero exit"
 else fail "truncated raster: silently printed (rc=$rc)" "$out"; fi
 
+out=$(timeout 20 "$B/cur" <"$F/huge.pgm" 2>&1 >/dev/null); rc=$?
+if [ $rc -ne 0 ] && [ $rc -lt 124 ] && [ -n "$out" ]
+then pass "100000x100000 header: rejected with message"
+else fail "100000x100000 header: crash/hang (rc=$rc)" "$out"; fi
+
 # ------------------------------------------------ 5. portability
 echo "== portability"
 if $CC -std=c17 -D_DEFAULT_SOURCE -O2 -o "$B/strict" "$ROOT/foo2hbpl1.c" \

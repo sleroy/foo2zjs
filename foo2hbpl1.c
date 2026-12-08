@@ -45,7 +45,7 @@ static char Version[] = "$Id: foo2hbpl1.c,v 1.3 2014/03/30 05:08:32 rick Exp $";
 #include <string.h>
 #include <unistd.h>
 #include <stdarg.h>
-#ifdef linux
+#ifdef __linux__
     #include <sys/utsname.h>
 #endif
 
@@ -56,6 +56,9 @@ int	MediaCode = 0;
 char	*Username = NULL;
 char	*Filename = NULL;
 int	Clip[] = { 8,8,8,8 };
+
+#define MAXMEDIA 12		/* highest index into mname[] in start_doc() */
+#define MAXDIM	20000		/* 33 inches at 600 dpi */
 
 void
 usage(void)
@@ -283,7 +286,7 @@ start_doc(int color)
     strftime(datestr, sizeof datestr, "%m/%d/%Y", tmp);
     strftime(timestr, sizeof timestr, "%H:%M:%S", tmp);
 
-    #ifdef linux
+    #ifdef __linux__
     {
 	struct utsname u;
 
@@ -401,7 +404,7 @@ encode_page(int color, int width, int height, char *image)
     int paper = 510, hsel = 0, off = 0, bit = 0, stat = 0;
     int margin = width-96;
 
-    for (i = 0; i < sizeof papers / sizeof *papers; i++)
+    for (i = 0; i < (int) (sizeof papers / sizeof *papers); i += 3)
 	if (abs(width-papers[i+1]) < 36 && abs(height-papers[i+2]) < 36)
 	    paper = papers[i];
     if (!MediaCode)
@@ -431,6 +434,8 @@ encode_page(int color, int width, int height, char *image)
     if (!color) dirs[4] = -8;
 
     blank = calloc(height+2, width/8);
+    if (!blank)
+	error(1, "Out of memory\n");
     memset (blank++, -color, width/8+1);
     for (row = 1; row <= height; row++)
     {
@@ -441,7 +446,7 @@ encode_page(int color, int width, int height, char *image)
 	    {
 		for (col = 12; col < margin/8; col++)
 		    blank[row*(width/8)+col] = -1;
-		blank[row*(width/8)+col] = -2 << (~margin & 7);
+		blank[row*(width/8)+col] = 0xfe << (~margin & 7);
 		break;
 	    }
     }
@@ -541,7 +546,10 @@ getint(FILE *fp)
     {
 	while (isspace(c = fgetc(fp)));
 	if (c == '#')
-	    while (fgetc(fp) != '\n');
+	{
+	    while ((c = fgetc(fp)) != '\n')
+		if (c == EOF) return -1;
+	}
 	else break;
     }
     if (!isdigit(c)) return -1;
@@ -550,7 +558,7 @@ getint(FILE *fp)
     return ret;
 }
 
-void
+int
 do_file(FILE *fp)
 {
     int type, iwide, ihigh, ideep, imax, ibyte;
@@ -597,6 +605,18 @@ six:	    iwide = getint(fp);
 	    goto fail;
 	}
 	if (iwide <= 0 || ihigh <= 0 || imax != 255) goto fail;
+	if (iwide > MAXDIM || ihigh > MAXDIM)
+	{
+	    fprintf(stderr, "Page %dx%d exceeds %dx%d pixels\n",
+		iwide, ihigh, MAXDIM, MAXDIM);
+	    return 1;
+	}
+	if (Clip[0] + Clip[2] > iwide || Clip[1] + Clip[3] > ihigh)
+	{
+	    fprintf(stderr, "Clip margins %d,%d,%d,%d exceed page %dx%d\n",
+		Clip[0], Clip[1], Clip[2], Clip[3], iwide, ihigh);
+	    return 1;
+	}
 	wide = -(-iwide & -8);
         if (ideep)
 	    ibyte = iwide * ideep;
@@ -604,9 +624,17 @@ six:	    iwide = getint(fp);
 	    ibyte = wide >> 3;
 	byte = wide * deep;
 	image = calloc(2*ihigh+2, byte);
+	if (!image)
+	    error(1, "Out of memory\n");
 	for (row = 1; row <= ihigh; row++)
 	{
-	    i = fread (image, ibyte, 1, fp);
+	    if (fread (image, ibyte, 1, fp) != 1)
+	    {
+		fprintf(stderr, "Truncated raster: got %d of %d rows\n",
+		    row-1, ihigh);
+		free(image);
+		return 1;
+	    }
 	    sp = image;
 	    dp = image + row*byte;
 	    for (col = 0; col < iwide; col++)
@@ -644,23 +672,30 @@ six:	    iwide = getint(fp);
 	encode_page(deep > 1, iwide, ihigh, (char *) image);
 	free(image);
     }
-    return;
+    return 0;
 fail:
     fprintf (stderr, "Not an acceptable PBM, PPM or PAM file!!!\n");
+    return 1;
 }
 
 int
 main(int argc, char *argv[])
 {
-    int	c, i;
+    int	c, i, rc = 0;
 
     while ( (c = getopt(argc, argv, "m:u:J:U:V")) != EOF)
 	switch (c)
 	{
-	case 'm':  MediaCode = atoi(optarg); break;
+	case 'm':  MediaCode = atoi(optarg);
+		   if (MediaCode < 0 || MediaCode > MAXMEDIA)
+		      error(1, "Media code must be 1-%d\n", MAXMEDIA);
+		   break;
 	case 'u':  if (sscanf(optarg, "%d,%d,%d,%d",
 			Clip, Clip+1, Clip+2, Clip+3) != 4)
 		      error(1, "Must specify four clipping margins!\n");
+		   for (i = 0; i < 4; i++)
+		      if (Clip[i] < 0 || Clip[i] > MAXDIM)
+			  error(1, "Clipping margins must be 0-%d\n", MAXDIM);
 		   break;
 	case 'J':  if (optarg[0]) Filename = optarg; break;
 	case 'U':  if (optarg[0]) Username = optarg; break;
@@ -673,7 +708,7 @@ main(int argc, char *argv[])
 
     if (argc == 0)
     {
-	do_file(stdin);
+	rc |= do_file(stdin);
     }
     else
     {
@@ -683,10 +718,10 @@ main(int argc, char *argv[])
 
 	    if (!(ifp = fopen(argv[i], "r")))
 		error(1, "Can't open '%s' for reading\n", argv[i]);
-	    do_file(ifp);
+	    rc |= do_file(ifp);
 	    fclose(ifp);
 	}
     }
     puts("B\033%-12345X@PJL EOJ");
-    return 0;
+    return rc;
 }
