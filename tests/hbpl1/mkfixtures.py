@@ -59,6 +59,25 @@ def main(out):
            b"TUPLTYPE CMYK\nENDHDR\n" % (W, H))
     write(f"{out}/cmyk.pam", hdr + cmyk)
 
+    # Full-bleed A4-width strip: ink up to the bottom-right corner.  The
+    # encoder's run search used to read ~16 k pixels past the page end
+    # (out of the blank-row buffer): silent on glibc, SIGSEGV on Android.
+    BW, BH, S = 4961, 1200, 600
+    with open(f"{out}/bleed.pam", "wb") as f:
+        f.write(b"P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\n"
+                b"TUPLTYPE CMYK\nENDHDR\n" % (BW, BH))
+        red, blue, white = bytes([0, 255, 255, 0]), bytes([255, 255, 0, 0]), bytes(4)
+        top = red * S + white * (BW - S)
+        bottom = white * (BW - S) + blue * S
+        for y in range(BH):
+            f.write(top if y < S else bottom)
+    with open(f"{out}/bleed.pgm", "wb") as f:
+        f.write(b"P5\n%d %d\n255\n" % (BW, BH))
+        top = b"\x40" * S + b"\xff" * (BW - S)
+        bottom = b"\xff" * (BW - S) + b"\x00" * S
+        for y in range(BH):
+            f.write(top if y < S else bottom)
+
     # Malformed inputs
     write(f"{out}/huge.pgm", b"P5\n100000 100000\n255\n" + g[:100])
     write(f"{out}/eof-in-comment.pgm", b"P5\n# comment with no newline")

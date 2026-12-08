@@ -101,6 +101,23 @@ error(int fatal, char *fmt, ...)
     if (fatal) exit(fatal);
 }
 
+/*
+ * -J and -U end up inside PJL lines and double-quoted JOBATTR values.
+ * Drop control characters (CR/LF would start a new PJL command), quotes
+ * and backslashes, in place.
+ */
+char *
+pjl_safe(char *s)
+{
+    char *d = s, *p;
+
+    for (p = s; *p; p++)
+	if ((unsigned char) *p >= ' ' && *p != 0x7f && *p != '"' && *p != '\\')
+	    *d++ = *p;
+    *d = 0;
+    return s;
+}
+
 struct stream
 {
     unsigned char *buf;
@@ -456,10 +473,16 @@ encode_page(int color, int width, int height, char *image)
 
     while (off < width * height)
     {
+	/* Runs never extend past the last pixel: reading beyond it overran
+	 * the blank-row buffer (crashes on Android's allocator). */
+	int maxrun = width * height - off;
+
+	if (maxrun > 17057)
+	    maxrun = 17057;
 	for (bdir = brun = dir = 0; dir < 5; dir++)
 	{
 	    try = dirs[rotor[dir]];
-	    for (run = 0; run < 17057; run++, try++)
+	    for (run = 0; run < maxrun; run++, try++)
 	    {
 		if (color)
 		{
@@ -697,8 +720,8 @@ main(int argc, char *argv[])
 		      if (Clip[i] < 0 || Clip[i] > MAXDIM)
 			  error(1, "Clipping margins must be 0-%d\n", MAXDIM);
 		   break;
-	case 'J':  if (optarg[0]) Filename = optarg; break;
-	case 'U':  if (optarg[0]) Username = optarg; break;
+	case 'J':  if (pjl_safe(optarg)[0]) Filename = optarg; break;
+	case 'U':  if (pjl_safe(optarg)[0]) Username = optarg; break;
 	case 'V':  printf("%s\n", Version); return 0;
 	default:   usage(); return 1;
 	}

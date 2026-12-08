@@ -62,11 +62,33 @@ for f in $VALID; do
     else fail "$f" "$(cmp "$WORK/exp" "$WORK/got")"; fi
 done
 
+# --------------------------------- 1b. decoded image identical to baseline
+# Encoder changes may pick a different (equally valid) encoding for the
+# last run of a page; what the printer renders must not change.
+echo "== decoded image identical to $BASELINE (hbpldecode)"
+$CC -O2 -w -o "$B/hbpldecode" "$ROOT/hbpldecode.c" "$ROOT/jbig.c" \
+    "$ROOT/jbig_ar.c" 2>"$WORK/cc.log" || { cat "$WORK/cc.log"; exit 2; }
+decode() {  # stream-file basename -> prints decoded page files
+    (cd "$WORK" && "$B/hbpldecode" -d "$2" <"$1" >/dev/null 2>&1)
+    ls "$WORK/$2"-*.p?m 2>/dev/null
+}
+for f in $VALID bleed.pam bleed.pgm; do
+    "$B/base" <"$F/$f" >"$WORK/exp.hbpl" 2>/dev/null
+    "$B/cur"  <"$F/$f" >"$WORK/got.hbpl" 2>/dev/null
+    rm -f "$WORK"/dexp-* "$WORK"/dgot-*
+    e=$(decode "$WORK/exp.hbpl" dexp); g=$(decode "$WORK/got.hbpl" dgot)
+    if [ -n "$e" ] && [ "$(echo "$e" | wc -l)" = "$(echo "$g" | wc -l)" ] \
+	&& paste <(echo "$e") <(echo "$g") | while read -r a b; do
+	       cmp -s "$a" "$b" || exit 1; done
+    then pass "$f ($(echo "$e" | wc -l) page(s))"
+    else fail "$f: decoded pages differ"; fi
+done
+
 # ---------------------------------------- 2. memory / UB on valid input
 # Catches: papers[] walked with stride 1 (reads past the table) and
 # left shift of a negative value in the margin mask.
 echo "== sanitizers clean on valid input"
-for f in mono.pbm gray.pgm cmyk.pam a4.pbm; do
+for f in mono.pbm gray.pgm cmyk.pam a4.pbm bleed.pam bleed.pgm; do
     out=$("$B/asan" <"$F/$f" 2>&1 >/dev/null); rc=$?
     if [ $rc -eq 0 ] && [ -z "$out" ]; then pass "$f"
     else fail "$f (rc=$rc)" "$out"; fi
@@ -93,6 +115,17 @@ for m in 1 6 12; do
 done
 
 # ------------------------------------------------ 4. malformed input
+echo "== PJL string injection"
+"$B/cur" -J $'evil"\n@PJL SET COPIES=99\n' -U $'u"\r\n@PJL RDYMSG' \
+    <"$F/gray.pgm" 2>/dev/null >"$WORK/pjl.out"
+if LC_ALL=C grep -aq -E '^@PJL (SET COPIES=99|RDYMSG)' "$WORK/pjl.out"
+then fail "-J/-U can inject PJL commands"
+else pass "-J/-U cannot inject PJL commands"; fi
+if LC_ALL=C grep -aq '^@PJL COMMENT DNAME=evil@PJL SET COPIES=99$' "$WORK/pjl.out"
+then pass "-J text kept, minus quotes and control characters"
+else fail "-J text kept, minus quotes and control characters" \
+	"$(LC_ALL=C grep -a 'DNAME' "$WORK/pjl.out")"; fi
+
 echo "== malformed input"
 timeout 5 "$B/cur" <"$F/eof-in-comment.pgm" >/dev/null 2>&1; rc=$?
 if [ $rc -eq 124 ]; then fail "EOF inside # comment: hangs forever"
@@ -142,10 +175,16 @@ for opts in "-p a4" "-p a4 -c -C10 -Gnone.icm" "-p letter -c -C10 -Gnone.icm -m 
 	2>/dev/null | norm >"$WORK/exp"
     PATH="$WORK/wc:$PATH" "$WORK/wc/wrapper" $opts <"$ROOT/testpage.ps" \
 	2>"$WORK/err" | norm >"$WORK/got"; rc=${PIPESTATUS[0]}
-    # A page carries a raster payload; an empty job is ~20 bytes.
-    if [ $rc -eq 0 ] && [ "$(stat -c %s "$WORK/got")" -gt 1000 ] \
-	&& cmp -s "$WORK/exp" "$WORK/got"
-    then pass "wrapper $opts: identical to baseline"
+    # A page carries a raster payload; an empty job is ~20 bytes.  Compare
+    # decoded pages: the last run of a page may be encoded differently
+    # since the run-length overrun fix.
+    rm -f "$WORK"/wexp-* "$WORK"/wgot-*
+    e=$(decode "$WORK/exp" wexp); g=$(decode "$WORK/got" wgot)
+    if [ $rc -eq 0 ] && [ "$(stat -c %s "$WORK/got")" -gt 1000 ] && [ -n "$e" ] \
+	&& [ "$(echo "$e" | wc -l)" = "$(echo "$g" | wc -l)" ] \
+	&& paste <(echo "$e") <(echo "$g") | while read -r a b; do
+	       cmp -s "$a" "$b" || exit 1; done
+    then pass "wrapper $opts: decoded output identical to baseline"
     else fail "wrapper $opts (rc=$rc)" "$(cat "$WORK/err")"; fi
 done
 
