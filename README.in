@@ -144,6 +144,15 @@ GENERAL
     Run the foo2hbpl1 regression tests with "make check-hbpl1"
     (needs gcc with libasan/libubsan, python3 and ghostscript).
 
+    cups-filters 2.x (Fedora 41+, Debian 13+) rejects Foomatic PPD
+    option values until they are allow-listed (CVE-2024-47076/47177);
+    jobs fail with "FoomaticRIPOptionSetting is not among the allowed
+    values".  After creating the queue, review and allow-list them:
+
+	sudo foomatic-hash --ppd /etc/cups/ppd/<queue>.ppd \
+	    /tmp/found /etc/foomatic/hashes.d/foo2hbpl1-<queue>
+	less /tmp/found		# only foo2hbpl1-wrapper flags expected
+
     FOO2HBPL2
     ---------
     foo2hbpl2 converts Ghostscript pbmraw, bitcmyk, or pksmraw output  for‐
