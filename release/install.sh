@@ -54,10 +54,10 @@ sha256sum -c --quiet SHA256SUMS
 
 command -v gs >/dev/null 2>&1 \
     || { echo "missing dependency: gs (install ghostscript)" >&2; exit 1; }
-for opt in psnup:psutils dc:bc; do
-    command -v "${opt%%:*}" >/dev/null 2>&1 \
-	|| echo "note: ${opt%%:*} not found (package ${opt#*:}): N-up / custom page sizes unavailable"
-done
+command -v psnup >/dev/null 2>&1 \
+    || echo "note: psnup not found (package psutils): N-up printing unavailable"
+command -v dc >/dev/null 2>&1 \
+    || echo "note: dc not found (package bc): custom page sizes unavailable"
 
 for p in $PROGS; do
     if [ -e "$BIN/$p" ] && owned_by_package "$BIN/$p"; then
