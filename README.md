@@ -121,6 +121,8 @@ All fixes were reproduced by a failing test before being fixed.
 - `calloc` results were unchecked.
 - The driver always exited 0. It now exits non-zero on a bad page, so CUPS marks the job failed.
 - A left shift of a negative value (UB) is gone, and the code uses `__linux__` instead of non-standard `linux`.
+- *(1.0.1)* The run-length search read up to ~16k pixels past the end of the page when ink reached the bottom-right corner. That's about 1.4 KB beyond a heap buffer. glibc hides it, but Android's allocator crashes, which is how the [hbpl1-print](https://github.com/sleroy/hbpl1-print) Android app found it. The printed image is unchanged (verified with `hbpldecode`).
+- *(1.0.1)* `-J`/`-U` text could inject PJL commands through quotes or newlines. These characters are now removed. CUPS jobs were not exposed, because CUPS never sets the wrapper's job-name variables.
 
 **`foo2hbpl1-wrapper.in`**
 
@@ -143,13 +145,18 @@ Needs `gcc` with `libasan`/`libubsan`, `python3` and `ghostscript`
 (`sudo dnf install libasan libubsan`). The suite in [`tests/hbpl1`](tests/hbpl1)
 covers:
 
-- **Differential:** the printer stream from synthetic PBM/PGM/PPM/PAM files and Ghostscript-rendered A4 pages, and from the full wrapper pipeline, is compared byte for byte with the unmodified baseline (`BASELINE=<git-ref>`).
-- **Sanitizers:** ASan and UBSan builds on valid input.
-- **Input handling:** option validation and malformed input.
+- **Differential:** the printer stream from synthetic PBM/PGM/PPM/PAM files and Ghostscript-rendered A4 pages is compared byte for byte with the unmodified baseline (`BASELINE=<git-ref>`).
+- **Decoded output:** every stream, including the full wrapper pipeline, is decoded with `hbpldecode` and must produce the same pages as the baseline.
+- **Sanitizers:** ASan and UBSan builds on valid input, including full-bleed pages.
+- **Input handling:** option validation, malformed input and PJL injection.
 - **Portability:** `-std=c17` build, icc2ps with default flags.
 - **Wrapper:** `/tmp` symlink attack.
 
 ## Credits and license
+
+Android: [hbpl1-print](https://github.com/sleroy/hbpl1-print) prints from Android
+phones and tablets straight to these printers, with this driver's encoder
+running on the device.
 
 - `foo2hbpl1`: Dave Coffin. `foo2zjs` suite: Rick Richardson and contributors ([original site](http://foo2zjs.rkkda.com/)).
 - HBPL v1 packaging: [mikerr/foo2zjs](https://github.com/mikerr/foo2zjs).
