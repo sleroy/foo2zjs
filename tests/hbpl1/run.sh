@@ -136,15 +136,38 @@ mkdir -p "$WORK/wb" "$WORK/wc"
 mkwrap "$WORK/base" "$WORK/wb/wrapper"; cp "$B/base" "$WORK/wb/foo2hbpl1"
 mkwrap "$ROOT"      "$WORK/wc/wrapper"; cp "$B/cur"  "$WORK/wc/foo2hbpl1"
 
-for opts in "-p a4" "-p a4 -c" "-p letter -c -m 6"; do
+# Colour cases use the flags the PPD sends (ColorMode=Color, ICM=none).
+for opts in "-p a4" "-p a4 -c -C10 -Gnone.icm" "-p letter -c -C10 -Gnone.icm -m 6"; do
     PATH="$WORK/wb:$PATH" "$WORK/wb/wrapper" $opts <"$ROOT/testpage.ps" \
 	2>/dev/null | norm >"$WORK/exp"
     PATH="$WORK/wc:$PATH" "$WORK/wc/wrapper" $opts <"$ROOT/testpage.ps" \
 	2>"$WORK/err" | norm >"$WORK/got"; rc=${PIPESTATUS[0]}
-    if [ $rc -eq 0 ] && [ -s "$WORK/got" ] && cmp -s "$WORK/exp" "$WORK/got"
+    # A page carries a raster payload; an empty job is ~20 bytes.
+    if [ $rc -eq 0 ] && [ "$(stat -c %s "$WORK/got")" -gt 1000 ] \
+	&& cmp -s "$WORK/exp" "$WORK/got"
     then pass "wrapper $opts: identical to baseline"
     else fail "wrapper $opts (rc=$rc)" "$(cat "$WORK/err")"; fi
 done
+
+# Plain "-c" used to default to CRD colour mode, whose files
+# ($PREFIX/share/foo2hbpl/crd/*) are never installed: Ghostscript died and
+# an empty job was sent with exit 0.  It must equal the PPD colour path.
+PATH="$WORK/wc:$PATH" "$WORK/wc/wrapper" -p a4 -c -C10 -Gnone.icm \
+    <"$ROOT/testpage.ps" 2>/dev/null | norm >"$WORK/exp"
+PATH="$WORK/wc:$PATH" "$WORK/wc/wrapper" -p a4 -c \
+    <"$ROOT/testpage.ps" 2>"$WORK/err" | norm >"$WORK/got"; rc=${PIPESTATUS[0]}
+if [ $rc -eq 0 ] && [ "$(stat -c %s "$WORK/got")" -gt 1000 ] \
+    && cmp -s "$WORK/exp" "$WORK/got"
+then pass "wrapper -c (default colour mode) prints a colour page"
+else fail "wrapper -c (default colour mode): $(stat -c %s "$WORK/got") bytes, rc=$rc" \
+	"$(cat "$WORK/err")"; fi
+
+# A Ghostscript failure must fail the job so CUPS reports it.
+printf '%%!PS\n/foo bar undefined_operator\nshowpage\n' >"$WORK/bad.ps"
+PATH="$WORK/wc:$PATH" "$WORK/wc/wrapper" -p a4 <"$WORK/bad.ps" \
+    >/dev/null 2>&1; rc=$?
+if [ $rc -ne 0 ]; then pass "wrapper exits non-zero when Ghostscript fails"
+else fail "wrapper exits 0 when Ghostscript fails (job silently lost)"; fi
 
 # Predictable /tmp names (/tmp/cus$$, /tmp/icc$$.*, /tmp/black$$) let a
 # local user pre-plant a symlink and have the print filter overwrite any
